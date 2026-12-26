@@ -16,7 +16,7 @@ Repositorio del Grupo 10 para la práctica de **Procesamiento de Lenguaje Natura
 | Nombre | Correo UPM | GitHub del proyecto | Tareas / % autoría |
 | :--- | :--- | :--- | :--- |
 | Nicolás Sánchez Castelo | [nicolas.sanchezc@alumnos.upm.es] | [URL] | [Bloque 1 — 100 %] |
-| [Chenxi Bai] | [c.bai@alumnos.upm.es] | [URL] | [Bloque 2 — 100 %] |
+| Chenxi Bai | c.bai@alumnos.upm.es | [URL] | [Bloque 2 — 100 %] |
 | [Nombre 3] | [correo3@alumnos.upm.es] | [URL] | [Bloque 3 — 100 %] |
 | [Nombre 4] | [correo4@alumnos.upm.es] | [URL] | [Pruebas y Rmd — 100 %] |
 

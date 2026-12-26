@@ -13,7 +13,393 @@ output:
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
-# Recogida de Información
-Aquí leeremos el código HTML de la página web del Código Civil
+# 1. Construcción del Corpus
 
+## 1.1. Extracción de enlaces/estructura
+Cogemos el código html de la página web donde se encuentra el código civil y lo guardamos en un fichero en la carpeta de datos. Las lineas se leerán desde el fichero para evitar problemas por falta de conexión o por si la página web bloqueara la función readLines()
+```{r bloque1_1_descarga_html, echo=TRUE, message=FALSE, warning=FALSE}
+url_cc <- "https://www.conceptosjuridicos.com/codigo-civil/"
+ruta_html <- file.path("datos", "codigo_civil_indice.html")
 
+if (!file.exists(ruta_html)) {
+  con <- file(url_cc, open = "rt", encoding = "UTF-8")
+  html_lineas <- readLines(con, warn = FALSE)
+  close(con)
+  writeLines(html_lineas, ruta_html, useBytes = TRUE)
+} else {
+  html_lineas <- readLines(ruta_html, encoding = "UTF-8", warn = FALSE)
+}
+
+cat("Líneas descargadas:", length(html_lineas), "\n")
+cat("Caracteres totales:", sum(nchar(html_lineas, type = "chars")), "\n")
+```
+
+## 1.2. Inspección enlaces y jerarquía
+```{r bloque1_2_inspeccion_html, echo=TRUE, message=FALSE, warning=FALSE}
+library(stringr)
+
+html_texto <- paste(html_lineas, collapse = "\n")
+
+cat("--- INICIO (primeros 1000 caracteres) ---\n")
+cat(substr(html_texto, 1, 1000), "\n\n")
+
+cat("--- FINAL (últimos 500 caracteres) ---\n")
+n_total <- nchar(html_texto, type = "chars")
+cat(substr(html_texto, max(1, n_total - 500), n_total), "\n\n")
+
+# Comprobar si aparece la palabra "codigo-civil" en cualquier formato
+menciones_cc <- unique(unlist(str_extract_all(html_texto, "[^\"'\\s>]*codigo-civil[^\"'\\s>]*")))
+cat("Menciones de 'codigo-civil':", length(menciones_cc), "\n")
+print(head(menciones_cc, 15))
+
+# Comprobar los primeros atributos href= para ver su estructura real
+hrefs <- unique(unlist(str_extract_all(html_texto, "href=[\"'][^\"']+[\"']")))
+cat("Total href únicos:", length(hrefs), "\n")
+print(head(hrefs, 15))
+```
+
+## 1.3. Enlaces de artículos y tabla base
+Los enlaces extraídos se guardan en datos/codigo_civil_enlaces.csv
+```{r bloque1_3_enlaces_articulos, echo=TRUE, message=FALSE, warning=FALSE}
+library(stringr)
+
+html_texto <- paste(html_lineas, collapse = "\n")
+
+# Normalizar barras escapadas
+html_limpio <- gsub("\\\\/", "/", html_texto, fixed = FALSE)
+
+patron_art <- "https?://www\\.conceptosjuridicos\\.com/articulos/codigo-civil-articulo-[^\"'\\s<>#?]+"
+enlaces_raw <- unlist(str_extract_all(html_limpio, patron_art))
+enlaces_art <- unique(enlaces_raw)
+
+# Extraer número de artículo (si existe) para auditoría del rango
+num_str <- sub(".*codigo-civil-articulo-([0-9]+).*", "\\1", enlaces_art)
+tiene_num <- grepl("codigo-civil-articulo-[0-9]+", enlaces_art)
+num_art <- ifelse(tiene_num, as.numeric(num_str), NA)
+
+df_enlaces <- data.frame(
+  orden_aparicion = seq_along(enlaces_art),
+  num_articulo = num_art,
+  url = enlaces_art,
+  stringsAsFactors = FALSE
+)
+
+cat("Total enlaces únicos de artículos:", nrow(df_enlaces), "\n")
+cat("Con número numérico:", sum(!is.na(df_enlaces$num_articulo)), "\n")
+cat("Mínimo / Máximo numérico:",
+    min(df_enlaces$num_articulo, na.rm = TRUE),
+    "/",
+    max(df_enlaces$num_articulo, na.rm = TRUE), "\n")
+
+# Comprobar artículos especiales (bis, ter, disposición final, etc.)
+especiales <- df_enlaces$url[is.na(df_enlaces$num_articulo) |
+                              grepl("bis|ter|quater|final|disposicion", df_enlaces$url, ignore.case = TRUE)]
+cat("Enlaces especiales / no numéricos:", length(especiales), "\n")
+print(head(especiales, 10))
+
+# Guardar tabla de enlaces para reutilizar en la descarga
+ruta_enlaces <- file.path("datos", "codigo_civil_enlaces.csv")
+write.csv(df_enlaces, ruta_enlaces, row.names = FALSE)
+
+print(head(df_enlaces, 10))
+print(tail(df_enlaces, 10))
+```
+
+## 1.4 Extracción de texto/jerarquía
+Para no saturar al servidor ni perder el progreso si se corta una descarga, guardaremos una caché local en datos/articulos_html/ (y un .rds intermedio)
+
+```{r bloque1_4_continuacion, echo=TRUE, message=FALSE, warning=FALSE}
+library(stringr)
+
+options(timeout = 15)
+
+dir_cache <- file.path("datos", "articulos_html")
+if (!dir.exists(dir_cache)) {
+  dir.create(dir_cache, recursive = TRUE)
+}
+
+n_arts <- nrow(df_enlaces)
+ruta_checkpoint <- file.path("datos", "codigo_civil_registros_checkpoint.rds")
+
+if (file.exists(ruta_checkpoint)) {
+  registros <- readRDS(ruta_checkpoint)
+} else if (exists("registros") && length(registros) == n_arts) {
+  registros <- registros
+} else {
+  registros <- vector("list", n_arts)
+}
+
+descargados_nuevos <- 0
+fallos <- character()
+
+for (idx in 1:n_arts) {
+  url_art <- df_enlaces$url[idx]
+  slug <- gsub(".*/codigo-civil-articulo-([^/]+)/?$", "\\1", url_art)
+  fich_art <- file.path(dir_cache, paste0(slug, ".html"))
+
+  if (!file.exists(fich_art)) {
+    ok <- tryCatch({
+      con <- url(url_art, open = "rb")
+      raw_bytes <- readBin(con, what = "raw", n = 5 * 1024 * 1024)
+      close(con)
+      if (length(raw_bytes) > 0) {
+        writeBin(raw_bytes, fich_art)
+        TRUE
+      } else {
+        FALSE
+      }
+    }, error = function(e) {
+      FALSE
+    })
+
+    if (ok) {
+      descargados_nuevos <- descargados_nuevos + 1
+      Sys.sleep(0.25)
+    } else {
+      fallos <- c(fallos, slug)
+    }
+  }
+
+  if (file.exists(fich_art)) {
+    lineas_art <- readLines(fich_art, encoding = "UTF-8", warn = FALSE)
+    raw_html <- paste(lineas_art, collapse = "\n")
+
+    m_libro <- str_match(raw_html, "(LIBRO\\s+[IVXLC]+[^<]*)")[, 2]
+    m_titulo <- str_match(raw_html, "(T[íi]tulo\\s+[IVXLC0-9]+[^<]*)")[, 2]
+    m_cap <- str_match(raw_html, "(Cap[íi]tulo\\s+[IVXLC0-9]+[^<]*)")[, 2]
+    m_sec <- str_match(raw_html, "(Secci[óó]n\\s+[IVXLC0-9]+[^<]*)")[, 2]
+
+    if (is.na(m_libro)) libro_txt <- "" else libro_txt <- limpiar_html(m_libro)
+    if (is.na(m_titulo)) titulo_txt <- "" else titulo_txt <- limpiar_html(m_titulo)
+    if (is.na(m_cap)) cap_txt <- "" else cap_txt <- limpiar_html(m_cap)
+    if (is.na(m_sec)) sec_txt <- "" else sec_txt <- limpiar_html(m_sec)
+
+    parrafos <- unlist(str_extract_all(raw_html, "<p[^>]*>.*?</p>"))
+    parrafos_limpios <- sapply(parrafos, limpiar_html)
+    parrafos_limpios <- parrafos_limpios[nchar(parrafos_limpios) > 0]
+    texto_plano <- paste(parrafos_limpios, collapse = " ")
+    texto_formateado <- partir_lineas(texto_plano, ancho = 50)
+  } else {
+    libro_txt <- ""
+    titulo_txt <- ""
+    cap_txt <- ""
+    sec_txt <- ""
+    texto_formateado <- ""
+  }
+
+  etiqueta_art <- extraer_etiqueta_art(url_art)
+  partes_ctx <- c(libro_txt, titulo_txt, cap_txt, sec_txt)
+  partes_ctx <- partes_ctx[nchar(partes_ctx) > 0]
+  contexto_str <- paste(partes_ctx, collapse = "\n")
+
+  partes_doc <- c(libro_txt, titulo_txt, cap_txt, sec_txt, etiqueta_art)
+  partes_doc <- partes_doc[nchar(partes_doc) > 0]
+  doc_name <- paste(partes_doc, collapse = ". ")
+
+  registros[[idx]] <- list(
+    doc_name = doc_name,
+    texto = texto_formateado,
+    Libro = libro_txt,
+    Titulo = titulo_txt,
+    Capitulo = cap_txt,
+    Seccion = sec_txt,
+    Articulo = etiqueta_art,
+    Contexto = contexto_str,
+    url = url_art
+  )
+
+  if (idx %% 25 == 0 || idx == n_arts) {
+    n_cache <- length(list.files(dir_cache, pattern = "\\.html$"))
+    cat("Progreso:", idx, "/", n_arts, "| HTML en caché:", n_cache, "| Fallos:", length(fallos), "\n")
+    flush.console()
+  }
+
+  if (idx %% 200 == 0 || idx == n_arts) {
+    saveRDS(registros, file = ruta_checkpoint, compress = FALSE)
+  }
+}
+
+saveRDS(registros, file = file.path("datos", "codigo_civil_registros.rds"), compress = FALSE)
+cat("Descargas nuevas en esta tanda:", descargados_nuevos, "\n")
+cat("Total fallos:", length(fallos), "\n")
+```
+
+## 1.5. Corpus Quanteda
+```{r bloque1_5_corpus_quanteda, echo=TRUE, message=FALSE, warning=FALSE}
+library(quanteda)
+
+ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
+registros <- readRDS(ruta_registros)
+
+textos <- sapply(registros, function(r) r$texto)
+nombres_docs <- sapply(registros, function(r) r$doc_name)
+names(textos) <- make.unique(nombres_docs, sep = " #")
+
+df_docvars <- data.frame(
+  Libro = sapply(registros, function(r) r$Libro),
+  Titulo = sapply(registros, function(r) r$Titulo),
+  Capitulo = sapply(registros, function(r) r$Capitulo),
+  Seccion = sapply(registros, function(r) r$Seccion),
+  Articulo = sapply(registros, function(r) r$Articulo),
+  Contexto = sapply(registros, function(r) r$Contexto),
+  url = sapply(registros, function(r) r$url),
+  stringsAsFactors = FALSE
+)
+
+corp_cc <- corpus(textos, docvars = df_docvars)
+ruta_corpus <- file.path("datos", "codigo_civil.qcorpus.rds")
+saveRDS(corp_cc, file = ruta_corpus, compress = FALSE)
+
+cat("Documentos en el corpus:", ndoc(corp_cc), "\n")
+cat("Artículos vacíos:", sum(nchar(as.character(corp_cc)) == 0), "\n")
+cat("Con Libro no vacío:", sum(nchar(df_docvars$Libro) > 0), "\n")
+cat("Con Titulo no vacío:", sum(nchar(df_docvars$Titulo) > 0), "\n")
+cat("Con Capitulo no vacío:", sum(nchar(df_docvars$Capitulo) > 0), "\n")
+cat("Con Seccion no vacía:", sum(nchar(df_docvars$Seccion) > 0), "\n")
+print(head(docvars(corp_cc), 3))
+
+# Comprobación de control: Artículo 530
+idx_530 <- grep("^Artículo 530$", df_docvars$Articulo)
+if (length(idx_530) > 0) {
+  i <- idx_530[1]
+  cat("\n--- DOCNAME 530 ---\n", docnames(corp_cc)[i], "\n")
+  cat("--- CONTEXTO 530 ---\n", df_docvars$Contexto[i], "\n")
+  cat("--- TEXTO 530 (primeros 300 chars) ---\n", substr(as.character(corp_cc)[i], 1, 300), "\n")
+}
+```
+Podemos observar que al final aparece un trozo de texto que podría ser publicidad o algún tipo de anuncio, por lo que tenemos que revisar el dataset.
+
+## 1.6. limpieza y reconstrucción del corpus
+```{r bloque1_6_limpieza_y_corpus, echo=TRUE, message=FALSE, warning=FALSE}
+library(quanteda)
+library(stringr)
+
+ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
+registros <- readRDS(ruta_registros)
+
+# Recortar cola promocional/CTA y rehacer el partido a 50 caracteres
+for (i in seq_along(registros)) {
+  txt <- registros[[i]]$texto
+  txt <- gsub("\\s+", " ", txt)
+  txt <- sub("\\bart\\s+[0-9]+[^.]*CC\\b.*$", "", txt, ignore.case = TRUE)
+  txt <- sub("¿Buscas abogado.*$", "", txt, ignore.case = TRUE)
+  txt <- trimws(txt)
+  registros[[i]]$texto <- partir_lineas(txt, ancho = 50)
+}
+
+saveRDS(registros, file = ruta_registros, compress = FALSE)
+
+textos <- sapply(registros, function(r) r$texto)
+nombres_docs <- sapply(registros, function(r) r$doc_name)
+names(textos) <- make.unique(nombres_docs, sep = " #")
+
+df_docvars <- data.frame(
+  Libro = sapply(registros, function(r) r$Libro),
+  Titulo = sapply(registros, function(r) r$Titulo),
+  Capitulo = sapply(registros, function(r) r$Capitulo),
+  Seccion = sapply(registros, function(r) r$Seccion),
+  Articulo = sapply(registros, function(r) r$Articulo),
+  Contexto = sapply(registros, function(r) r$Contexto),
+  url = sapply(registros, function(r) r$url),
+  stringsAsFactors = FALSE
+)
+
+corp_cc <- corpus(textos, docvars = df_docvars)
+ruta_corpus <- file.path("datos", "codigo_civil.qcorpus.rds")
+saveRDS(corp_cc, file = ruta_corpus, compress = FALSE)
+
+# Re-comprobación del Artículo 530
+idx_530 <- grep("^Artículo 530$", df_docvars$Articulo)
+if (length(idx_530) > 0) {
+  i <- idx_530[1]
+  cat("--- TEXTO 530 LIMPIO ---\n", as.character(corp_cc)[i], "\n")
+}
+```
+El artículo 530 ya está limpio, pero conviene revisar algunos más elegidos al azar por si las expresiones regulares usadas para la limpieza no han abarcado todos los casos que aparecen.
+
+### 1.6b. Comprobación de muestra aleatoria
+```{r bloque1_6b_auditoria_muestra, echo=TRUE, message=FALSE, warning=FALSE}
+ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
+registros <- readRDS(ruta_registros)
+
+set.seed(123)
+n_total <- length(registros)
+
+# 1. Muestra aleatoria de artículos para inspección visual
+indices_muestra <- sort(sample(seq_len(n_total), size = min(8, n_total)))
+
+# 2. Detectar posibles restos promocionales o de navegación
+textos_crudos <- sapply(registros, function(r) {
+  gsub("\\s+", " ", r$texto)
+})
+
+patron_sospechoso <- "abogado|especialista|cookie|cookies|privacidad|compartir|siguiente|anterior|art\\s+[0-9]+.*CC"
+idx_sospechosos <- grep(patron_sospechoso, textos_crudos, ignore.case = TRUE)
+
+# 3. Artículos más largos (suelen acumular bloques extra o notas al pie)
+longitudes <- nchar(textos_crudos, type = "chars")
+orden_largo <- order(longitudes, decreasing = TRUE)
+idx_largos <- head(orden_largo, 5)
+
+cat("Total registros:", n_total, "\n")
+cat("Registros con patrones sospechosos:", length(idx_sospechosos), "\n")
+cat("Longitud mediana / máxima (chars):", median(longitudes), "/", max(longitudes), "\n\n")
+
+mostrar_registro <- function(idx, etiqueta) {
+  r <- registros[[idx]]
+  txt_plano <- gsub("\\s+", " ", r$texto)
+  n_txt <- nchar(txt_plano, type = "chars")
+  cola <- substr(txt_plano, max(1, n_txt - 220), n_txt)
+
+  cat("========================================\n")
+  cat(etiqueta, "| idx:", idx, "|", r$Articulo, "\n")
+  cat("Contexto:", gsub("\n", " | ", r$Contexto), "\n")
+  cat("Longitud:", n_txt, "chars\n")
+  cat("Inicio:", substr(txt_plano, 1, 180), "\n")
+  cat("Final :", cola, "\n")
+}
+
+cat("--- MUESTRA ALEATORIA ---\n")
+for (idx in indices_muestra) {
+  mostrar_registro(idx, "MUESTRA")
+}
+
+if (length(idx_sospechosos) > 0) {
+  cat("\n--- PRIMEROS SOSPECHOSOS ---\n")
+  for (idx in head(idx_sospechosos, 6)) {
+    mostrar_registro(idx, "SOSPECHOSO")
+  }
+}
+
+cat("\n--- TOP 5 MÁS LARGOS ---\n")
+for (idx in idx_largos) {
+  mostrar_registro(idx, "LARGO")
+}
+```
+
+### 1.6c. Audtoría refinada
+El bloque anterior daba muchos falsos positivos porque el regex era muy laxo, además de que algunos atrículos tienen un hueco de contexto que era detectado como sospechoso. En este apartado se ha endurecido la búsqueda de "morralla"
+```{r bloque1_6c_auditoria_refinada, echo=TRUE, message=FALSE, warning=FALSE}
+ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
+registros <- readRDS(ruta_registros)
+
+textos_crudos <- sapply(registros, function(r) {
+  gsub("\\s+", " ", r$texto)
+})
+
+# Solo CTAs, publicidad o navegación (sin remisiones legales internas)
+patron_cta <- "buscas abogado|especialista|cookie|cookies|política de privacidad|compartir|siguiente artículo|anterior artículo|déjanos un comentario"
+idx_cta <- grep(patron_cta, textos_crudos, ignore.case = TRUE)
+
+cat("Artículos con restos de CTA/navegación:", length(idx_cta), "\n")
+if (length(idx_cta) > 0) {
+  print(head(idx_cta, 20))
+}
+
+# Resumen de cobertura de jerarquía en docvars
+cat("Con Libro:", sum(sapply(registros, function(r) nchar(r$Libro) > 0)), "/", length(registros), "\n")
+cat("Con Titulo:", sum(sapply(registros, function(r) nchar(r$Titulo) > 0)), "/", length(registros), "\n")
+cat("Con Capitulo:", sum(sapply(registros, function(r) nchar(r$Capitulo) > 0)), "/", length(registros), "\n")
+cat("Con Seccion:", sum(sapply(registros, function(r) nchar(r$Seccion) > 0)), "/", length(registros), "\n")
+cat("Con Contexto no vacío:", sum(sapply(registros, function(r) nchar(r$Contexto) > 0)), "/", length(registros), "\n")
+```

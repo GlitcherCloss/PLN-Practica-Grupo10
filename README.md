@@ -19,8 +19,8 @@ Repositorio del Grupo 10 para la práctica de **Procesamiento de Lenguaje Natura
 | Chenxi Bai | c.bai@alumnos.upm.es | [Usuario] | Bloque 1: Corpus `quanteda`, `docvars` y `.rds` — 50 % |
 | Julián Camarena | julian.camarena@alumnos.upm.es | [Usuario] | Bloque 2: Distancias euclídeas y dendrogramas — 100 % |
 | Nikhil Mirpuri | nikhil.msadhwani@alumnos.upm.es | [Usuario] | Bloque 3: Entidades con `spacyr` y `udpipe` — 50 % |
-| [Nombre 5] | [correo5@alumnos.upm.es] | [Usuario] | [Bloque 3: Comparativa top 20 e intersección — 50 %] |
-| [Nombre 6] | [correo6@alumnos.upm.es] | [Usuario] | [Pruebas (`pruebas/`), memoria RMarkdown y empaquetado `.zip` — 100 %] |
+| José Luis García Arocas | jl.garcia.arocas@alumnos.upm.es | [Usuario] | [Bloque 3: Comparativa top 20 e intersección — 50 %] |
+| Hao Qin Zhang | haoqin.zhang@alumnos.upm.es | [Usuario] | [Pruebas (`pruebas/`), memoria RMarkdown y empaquetado `.zip` — 100 %] |
 
 *Representante del grupo (entrega y notificación):* Nicolás Sánchez Castelo
 

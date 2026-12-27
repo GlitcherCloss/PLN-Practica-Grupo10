@@ -15,10 +15,10 @@ Repositorio del Grupo 10 para la práctica de **Procesamiento de Lenguaje Natura
 
 | Nombre | Correo UPM | Usuario de GitHub | Tareas / % autoría |
 | :--- | :--- | :--- | :--- |
-| Nicolás Sánchez Castelo | nicolas.sanchezc@alumnos.upm.es | Nicsancas | [Bloque 1: Extracción y limpieza — 50 % · Gestión de repo y PRs] |
-| Chenxi Bai | c.bai@alumnos.upm.es | [Usuario] | [Bloque 1: Corpus `quanteda`, `docvars` y `.rds` — 50 %] |
-| [Nombre 3] | [correo3@alumnos.upm.es] | [Usuario] | [Bloque 2: Distancias euclídeas y dendrogramas — 100 %] |
-| [Nombre 4] | [correo4@alumnos.upm.es] | [Usuario] | [Bloque 3: Entidades con `spacyr` y `udpipe` — 50 %] |
+| Nicolás Sánchez Castelo | nicolas.sanchezc@alumnos.upm.es | Nicsancas | Bloque 1: Extracción y limpieza — 50 % · Gestión de repo y PRs |
+| Chenxi Bai | c.bai@alumnos.upm.es | [Usuario] | Bloque 1: Corpus `quanteda`, `docvars` y `.rds` — 50 % |
+| Julián Camarena | julian.camarena@alumnos.upm.es | [Usuario] | Bloque 2: Distancias euclídeas y dendrogramas — 100 % |
+| Nikhil Mirpuri | nikhil.msadhwani@alumnos.upm.es | [Usuario] | Bloque 3: Entidades con `spacyr` y `udpipe` — 50 % |
 | [Nombre 5] | [correo5@alumnos.upm.es] | [Usuario] | [Bloque 3: Comparativa top 20 e intersección — 50 %] |
 | [Nombre 6] | [correo6@alumnos.upm.es] | [Usuario] | [Pruebas (`pruebas/`), memoria RMarkdown y empaquetado `.zip` — 100 %] |
 

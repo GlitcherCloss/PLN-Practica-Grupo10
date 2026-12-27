@@ -398,7 +398,7 @@ if (length(idx_530) > 0) {
   cat("--- TEXTO 530 (primeros 300 chars) ---\n", substr(as.character(corp_cc)[i], 1, 300), "\n")
 }
 ```
-Podemos observar que al final aparece un trozo de texto que podría ser publicidad o algún tipo de anuncio, por lo que tenemos que revisar el dataset.
+Podemos observar que al final aparece un trozo de texto que podría ser publicidad o algún tipo de redirección, por lo que tenemos que revisar el dataset.
 
 ## 1.6. limpieza y reconstrucción del corpus
 ```{r bloque1_6_limpieza_y_corpus, echo=TRUE, message=FALSE, warning=FALSE}
@@ -509,7 +509,7 @@ for (idx in idx_largos) {
 ```
 
 ### 1.6c. Audtoría refinada
-El bloque anterior daba muchos falsos positivos porque el regex era muy laxo, además de que algunos atrículos tienen un hueco de contexto que era detectado como sospechoso. En este apartado se ha endurecido la búsqueda de "morralla"
+El bloque anterior daba muchos falsos positivos porque el regex era muy laxo, además de que algunos atrículos tienen un contexto muy largo que era detectado como sospechoso. En este apartado se ha endurecido la búsqueda de "morralla"
 ```{r bloque1_6c_auditoria_refinada, echo=TRUE, message=FALSE, warning=FALSE}
 ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
 registros <- readRDS(ruta_registros)
@@ -536,7 +536,7 @@ cat("Con Contexto no vacío:", sum(sapply(registros, function(r) nchar(r$Context
 ```
 
 ## 1.7. Limpieza final
-Hay 3 artículos con restos de publicidad o texto irrelevante para la practica, por lo que hay que limpiarlo. Además, la mayoría de docvars no tienen ni título ni capítulo por el patrón usado para parsear, por lo que hay que corregirlo
+Hay 3 artículos con posibles restos de publicidad o texto irrelevante para la practica, por lo que hay que limpiarlo. Además, la mayoría de docvars no tienen ni título ni capítulo por el patrón usado para parsear, por lo que hay que corregirlo
 
 ```{r bloque1_7_revisar_cta, echo=TRUE, message=FALSE, warning=FALSE}
 library(quanteda)
@@ -605,7 +605,7 @@ for (p in patrones) {
 }
 ```
 
-## 1.7. Visualización del Corpus
+## 1.8. Visualización del Corpus
 ```{r tabla_corpus_articulo, echo=TRUE, message=FALSE, warning=FALSE}
 library(quanteda)
 library(knitr)
@@ -639,5 +639,3 @@ df_vertical <- data.frame(
 kable(df_vertical,
       caption = "Representación tabular del corpus para el Artículo 530")
 ```
-
-# 2

@@ -108,6 +108,9 @@ print(tail(df_enlaces, 10))
 ## 1.4 Extracción de texto/jerarquía
 Para no saturar al servidor ni perder el progreso si se corta una descarga, guardaremos una caché local en datos/articulos_html/ (y un .rds intermedio)
 
+Funciones auxiliares para limpiar el HTML, partir el texto en líneas y obtener la etiqueta del artículo a partir de la URL:
+
+
 ```{r bloque1_4_continuacion, echo=TRUE, message=FALSE, warning=FALSE}
 library(stringr)
 
@@ -116,6 +119,54 @@ options(timeout = 15)
 dir_cache <- file.path("datos", "articulos_html")
 if (!dir.exists(dir_cache)) {
   dir.create(dir_cache, recursive = TRUE)
+}
+
+limpiar_html <- function(x) {
+  x <- gsub("<script[^>]*>.*?</script>", " ", x, ignore.case = TRUE)
+  x <- gsub("<style[^>]*>.*?</style>", " ", x, ignore.case = TRUE)
+  x <- gsub("<[^>]+>", " ", x)
+  x <- gsub("&nbsp;", " ", x, fixed = TRUE)
+  x <- gsub("&quot;", "\"", x, fixed = TRUE)
+  x <- gsub("&amp;", "&", x, fixed = TRUE)
+  x <- gsub("&#8217;|&rsquo;", "'", x, fixed = TRUE)
+  x <- gsub("&laquo;", "«", x, fixed = TRUE)
+  x <- gsub("&raquo;", "»", x, fixed = TRUE)
+  x <- gsub("[ \t\r\n]+", " ", x)
+  trimws(x)
+}
+
+partir_lineas <- function(texto, ancho = 50) {
+  palabras <- unlist(strsplit(texto, " +"))
+  palabras <- palabras[nchar(palabras) > 0]
+  resultado <- ""
+
+  if (length(palabras) > 0) {
+    lineas <- character()
+    actual <- palabras[1]
+
+    if (length(palabras) > 1) {
+      for (i in 2:length(palabras)) {
+        candidata <- paste(actual, palabras[i])
+        if (nchar(candidata, type = "chars") > ancho) {
+          lineas <- c(lineas, actual)
+          actual <- palabras[i]
+        } else {
+          actual <- candidata
+        }
+      }
+    }
+
+    lineas <- c(lineas, actual)
+    resultado <- paste(lineas, collapse = "\n")
+  }
+
+  resultado
+}
+
+extraer_etiqueta_art <- function(url) {
+  slug <- gsub(".*/codigo-civil-articulo-([^/]+)/?$", "\\1", url)
+  slug_limpio <- gsub("-", " ", slug)
+  paste("Artículo", slug_limpio)
 }
 
 n_arts <- nrow(df_enlaces)
@@ -222,6 +273,86 @@ for (idx in 1:n_arts) {
 saveRDS(registros, file = file.path("datos", "codigo_civil_registros.rds"), compress = FALSE)
 cat("Descargas nuevas en esta tanda:", descargados_nuevos, "\n")
 cat("Total fallos:", length(fallos), "\n")
+```
+
+```{r bloque1_4c_reextraer_jerarquia_exacta, echo=TRUE, message=FALSE, warning=FALSE}
+library(stringr)
+library(quanteda)
+
+ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
+registros <- readRDS(ruta_registros)
+dir_cache <- file.path("datos", "articulos_html")
+
+extraer_nivel <- function(html, patron) {
+  m <- str_match(html, regex(patron, ignore_case = TRUE))[, 2]
+  if (is.na(m)) return("")
+  limpiar_html(m)
+}
+
+for (idx in seq_along(registros)) {
+  url_art <- registros[[idx]]$url
+  slug <- gsub(".*/codigo-civil-articulo-([^/]+)/?$", "\\1", url_art)
+  fich_art <- file.path(dir_cache, paste0(slug, ".html"))
+
+  if (file.exists(fich_art)) {
+    raw_html <- paste(readLines(fich_art, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+
+    libro_txt <- extraer_nivel(raw_html, "(LIBRO\\s+(?:PRIMERO|SEGUNDO|TERCERO|CUARTO|[IVXLC]+)[^<]*)")
+    titulo_txt <- extraer_nivel(raw_html, "(T[ÍI]TULO\\s+(?:PRELIMINAR|[IVXLC0-9]+)[^<]*)")
+    cap_txt <- extraer_nivel(raw_html, "(CAP[ÍI]TULO\\s+[IVXLC0-9]+[^<]*)")
+    sec_txt <- extraer_nivel(raw_html, "(SECCI[ÓO]N\\s+[0-9]+\\.[ªa]?[^<]*)")
+
+    if (nchar(libro_txt) > 0)  registros[[idx]]$Libro <- libro_txt
+    if (nchar(titulo_txt) > 0) registros[[idx]]$Titulo <- titulo_txt
+    if (nchar(cap_txt) > 0)    registros[[idx]]$Capitulo <- cap_txt
+    if (nchar(sec_txt) > 0)    registros[[idx]]$Seccion <- sec_txt
+
+    partes_ctx <- c(
+      registros[[idx]]$Libro,
+      registros[[idx]]$Titulo,
+      registros[[idx]]$Capitulo,
+      registros[[idx]]$Seccion
+    )
+    partes_ctx <- partes_ctx[nchar(partes_ctx) > 0]
+    registros[[idx]]$Contexto <- paste(partes_ctx, collapse = "\n")
+
+    partes_doc <- c(partes_ctx, registros[[idx]]$Articulo)
+    registros[[idx]]$doc_name <- paste(partes_doc, collapse = ".")
+  }
+}
+
+saveRDS(registros, file = ruta_registros, compress = FALSE)
+
+textos <- sapply(registros, function(r) r$texto)
+nombres_docs <- sapply(registros, function(r) r$doc_name)
+names(textos) <- make.unique(nombres_docs, sep = " #")
+
+df_docvars <- data.frame(
+  Libro = sapply(registros, function(r) r$Libro),
+  Titulo = sapply(registros, function(r) r$Titulo),
+  Capitulo = sapply(registros, function(r) r$Capitulo),
+  Seccion = sapply(registros, function(r) r$Seccion),
+  Articulo = sapply(registros, function(r) r$Articulo),
+  Contexto = sapply(registros, function(r) r$Contexto),
+  url = sapply(registros, function(r) r$url),
+  stringsAsFactors = FALSE
+)
+
+corp_cc <- corpus(textos, docvars = df_docvars)
+saveRDS(corp_cc, file = file.path("datos", "codigo_civil.qcorpus.rds"), compress = FALSE)
+
+cat("Con Libro:", sum(nchar(df_docvars$Libro) > 0), "/", nrow(df_docvars), "\n")
+cat("Con Titulo:", sum(nchar(df_docvars$Titulo) > 0), "/", nrow(df_docvars), "\n")
+cat("Con Capitulo:", sum(nchar(df_docvars$Capitulo) > 0), "/", nrow(df_docvars), "\n")
+cat("Con Seccion:", sum(nchar(df_docvars$Seccion) > 0), "/", nrow(df_docvars), "\n")
+cat("Con Contexto no vacío:", sum(nchar(df_docvars$Contexto) > 0), "/", nrow(df_docvars), "\n")
+
+idx_530 <- grep("^Artículo 530$", df_docvars$Articulo)
+if (length(idx_530) > 0) {
+  i <- idx_530[1]
+  cat("\n--- DOCNAME 530 ---\n", docnames(corp_cc)[i], "\n")
+  cat("--- CONTEXTO 530 ---\n", df_docvars$Contexto[i], "\n")
+}
 ```
 
 ## 1.5. Corpus Quanteda
@@ -403,3 +534,110 @@ cat("Con Capitulo:", sum(sapply(registros, function(r) nchar(r$Capitulo) > 0)), 
 cat("Con Seccion:", sum(sapply(registros, function(r) nchar(r$Seccion) > 0)), "/", length(registros), "\n")
 cat("Con Contexto no vacío:", sum(sapply(registros, function(r) nchar(r$Contexto) > 0)), "/", length(registros), "\n")
 ```
+
+## 1.7. Limpieza final
+Hay 3 artículos con restos de publicidad o texto irrelevante para la practica, por lo que hay que limpiarlo. Además, la mayoría de docvars no tienen ni título ni capítulo por el patrón usado para parsear, por lo que hay que corregirlo
+
+```{r bloque1_7_revisar_cta, echo=TRUE, message=FALSE, warning=FALSE}
+library(quanteda)
+
+ruta_registros <- file.path("datos", "codigo_civil_registros.rds")
+registros <- readRDS(ruta_registros)
+
+idx_revisar <- c(68, 91, 149)
+
+for (idx in idx_revisar) {
+  r <- registros[[idx]]
+  txt_plano <- gsub("\\s+", " ", r$texto)
+  n_txt <- nchar(txt_plano, type = "chars")
+  cat("========================================\n")
+  cat("idx:", idx, "|", r$Articulo, "\n")
+  cat("Final:", substr(txt_plano, max(1, n_txt - 260), n_txt), "\n")
+}
+
+# Recorte conservador de colas promocionales conocidas si aparecen
+for (idx in idx_revisar) {
+  txt <- gsub("\\s+", " ", registros[[idx]]$texto)
+  txt <- gsub("(¿Buscas abogado|Compartir|Siguiente art[íi]culo|Anterior art[íi]culo).*$", "", txt, ignore.case = TRUE)
+  txt <- trimws(txt)
+  registros[[idx]]$texto <- partir_lineas(txt, ancho = 50)
+}
+
+saveRDS(registros, file = ruta_registros, compress = FALSE)
+
+# Reconstruir corpus quanteda con el texto ya depurado
+textos <- sapply(registros, function(r) r$texto)
+nombres_docs <- sapply(registros, function(r) r$doc_name)
+names(textos) <- make.unique(nombres_docs, sep = " #")
+
+df_docvars <- data.frame(
+  Libro = sapply(registros, function(r) r$Libro),
+  Titulo = sapply(registros, function(r) r$Titulo),
+  Capitulo = sapply(registros, function(r) r$Capitulo),
+  Seccion = sapply(registros, function(r) r$Seccion),
+  Articulo = sapply(registros, function(r) r$Articulo),
+  Contexto = sapply(registros, function(r) r$Contexto),
+  url = sapply(registros, function(r) r$url),
+  stringsAsFactors = FALSE
+)
+
+corp_cc <- corpus(textos, docvars = df_docvars)
+saveRDS(corp_cc, file = file.path("datos", "codigo_civil.qcorpus.rds"), compress = FALSE)
+```
+
+```{r diagnostico_jerarquia_530, echo=TRUE, message=FALSE, warning=FALSE}
+library(stringr)
+
+fich_530 <- file.path("datos", "articulos_html", "530.html")
+raw_530 <- paste(readLines(fich_530, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+
+patrones <- c(
+  "libro.{0,80}",
+  "t[íi]tulo.{0,80}",
+  "cap[íi]tulo.{0,80}",
+  "secci[óo]n.{0,80}"
+)
+
+for (p in patrones) {
+  cat("\n--- Patrón:", p, "---\n")
+  hits <- unlist(str_extract_all(raw_530, regex(p, ignore_case = TRUE)))
+  print(head(unique(hits), 5))
+}
+```
+
+## 1.7. Visualización del Corpus
+```{r tabla_corpus_articulo, echo=TRUE, message=FALSE, warning=FALSE}
+library(quanteda)
+library(knitr)
+
+corp_cc <- readRDS(file.path("datos", "codigo_civil.qcorpus.rds"))
+dv <- docvars(corp_cc)
+
+idx <- grep("^Artículo 530$", dv$Articulo)
+if (length(idx) == 0) stop("No se encontró el artículo indicado.")
+i <- idx[1]
+
+df_vista <- data.frame(
+  docname = docnames(corp_cc)[i],
+  Libro = dv$Libro[i],
+  Titulo = dv$Titulo[i],
+  Capitulo = dv$Capitulo[i],
+  Seccion = dv$Seccion[i],
+  Articulo = dv$Articulo[i],
+  Contexto = gsub("\n", " | ", dv$Contexto[i]),
+  Texto = gsub("\n", " ", as.character(corp_cc)[i]),
+  stringsAsFactors = FALSE
+)
+
+# Formato vertical (campo - valor): suele leerse mejor en PDF para un solo artículo
+df_vertical <- data.frame(
+  Campo = names(df_vista),
+  Valor = as.character(df_vista[1, ]),
+  stringsAsFactors = FALSE
+)
+
+kable(df_vertical,
+      caption = "Representación tabular del corpus para el Artículo 530")
+```
+
+# 2

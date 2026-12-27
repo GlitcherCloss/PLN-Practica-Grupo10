@@ -1,4 +1,4 @@
-# Práctica Grupo 10 — R para Procesamiento del Lenguaje Natural (PLN)
+# Práctica Grupo 10 — Procesamiento del Lenguaje Natural (PLN)
 
 Grado en Ciencia de Datos e Inteligencia Artificial — Universidad Politécnica de Madrid (UPM)  
 Curso 2026–2027 · Asignatura: Procesamiento del Lenguaje Natural

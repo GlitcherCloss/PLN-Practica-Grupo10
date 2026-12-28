@@ -2,11 +2,17 @@
 title: "Memoria Grupo 10"
 author: "Nicolas Sanchez Castelo"
 date: "2026-12-26"
-output: 
+output:
   pdf_document:
     toc: true
     toc_depth: 2
-    number_sections: true
+    number_sections: False
+    keep_tex: false
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{longtable}
+  - \usepackage{array}
+  - \usepackage{float}
 ---
 
 ```{r setup, include=FALSE}
@@ -636,6 +642,71 @@ df_vertical <- data.frame(
   stringsAsFactors = FALSE
 )
 
-kable(df_vertical,
-      caption = "Representación tabular del corpus para el Artículo 530")
+knitr::kable(
+  df_vertical,
+  format = "latex",
+  booktabs = TRUE,
+  longtable = TRUE,
+  col.names = c("Campo", "Valor"),
+  align = c("l", "p{11.5cm}"),
+  caption = "Representación tabular del corpus para el Artículo 530"
+)
+```
+
+# 2. Dendrogramas y distancias euclídeas
+
+## 2.1. Resumen de distancias mínimas
+```{r bloque2_1_resumen_distancias, echo=TRUE, message=FALSE, warning=FALSE}
+library(knitr)
+
+limpiar_ctrl <- function(x) {
+  gsub("[\\x00-\\x1F]+", " ", as.character(x), perl = TRUE)
+}
+
+res_dendro <- readRDS(file.path("resultados", "resumen_dendrogramas.rds"))
+
+escenarios <- names(res_dendro)
+extraer_art <- function(x) {
+  sub(".*?(Artículo\\s+[^/]+).*", "\\1", limpiar_ctrl(x))
+}
+
+df_resumen <- do.call(rbind, lapply(escenarios, function(k) {
+  x <- res_dendro[[k]]
+  data.frame(
+    Escenario = limpiar_ctrl(k),
+    N = x$n_docs,
+    Min = round(x$distancia, 4),
+    Par_min = paste(extraer_art(x$doc_a), "-", extraer_art(x$doc_b)),
+    Pos = round(x$distancia_positiva, 4),
+    Par_pos = paste(extraer_art(x$doc_pos_a), "-", extraer_art(x$doc_pos_b)),
+    stringsAsFactors = FALSE
+  )
+}))
+
+kable(
+  df_resumen,
+  format = "latex",
+  booktabs = TRUE,
+  caption = "Comparativa de distancias euclídeas mínimas por escenario"
+)
+```
+
+## 2.2. Dendrogramas (corpus completo)
+
+```{r bloque2_2_dendro_doc, echo=FALSE, out.width="95%", fig.align="center", fig.pos="H", fig.cap="Dendrograma del corpus completo (solo documento)."}
+knitr::include_graphics(file.path("resultados", "dendrograma_solo_documentos.png"))
+```
+
+```{r bloque2_2_dendro_ctx, echo=FALSE, out.width="95%", fig.align="center", fig.pos="H", fig.cap="Dendrograma del corpus completo (contexto + documento)."}
+knitr::include_graphics(file.path("resultados", "dendrograma_contexto_documento.png"))
+```
+
+## 2.3. Dendrogramas (sin derogados ni suprimidos)
+
+```{r bloque2_3_dendro_doc_sin_der, echo=FALSE, out.width="95%", fig.align="center", fig.pos="H", fig.cap="Dendrograma sin artículos derogados ni suprimidos (solo documento)."}
+knitr::include_graphics(file.path("resultados", "dendrograma_solo_documentos_sin_derogados.png"))
+```
+
+```{r bloque2_3_dendro_ctx_sin_der, echo=FALSE, out.width="95%", fig.align="center", fig.pos="H", fig.cap="Dendrograma sin artículos derogados ni suprimidos (contexto + documento)."}
+knitr::include_graphics(file.path("resultados", "dendrograma_contexto_documento_sin_derogados.png"))
 ```
